@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tournament Timer</title>
 <style>
-  /* Put digital-7.ttf in a "fonts" folder next to this file. Falls back to a monospace font if missing. */
-  @font-face { font-family: "Digital-7"; src: url("fonts/digital-7.ttf") format("truetype"); font-display: swap; }
+  /* Fonts are loaded from the "fonts" folder (see fonts/fonts.json). */
 
   :root {
     --bg: #0f172a; --panel: #1e293b; --border: #334155; --muted: #94a3b8;
     --blue: #3b82f6; --blue-h: #2563eb; --red: #ef4444; --red-h: #dc2626; --green: #22c55e;
     --digital: "Digital-7", "Digital-7 Mono", Consolas, "Courier New", monospace;
+    --title-fb: "Microsoft JhengHei", "Noto Sans TC", system-ui, sans-serif;
   }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; background: var(--bg); color: #fff;
@@ -27,7 +27,12 @@
   .btn.small { padding: 4px 10px; font-size: 12px; }
   button:focus-visible, input:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 
-  #topbar { display: flex; align-items: center; padding: 10px; gap: 10px; background: var(--bg); }
+  #topbar { position: fixed; top: 10px; right: 10px; z-index: 10; display: flex; align-items: center; gap: 8px; }
+  body.settings-open #topbar { right: 290px; }
+  .btn.icon { width: 38px; height: 38px; padding: 0; display: flex; align-items: center; justify-content: center;
+    background: rgba(15, 23, 42, .55); border-radius: 8px; opacity: .35; transition: opacity .15s, background .12s; }
+  .btn.icon:hover, .btn.icon:focus-visible, .btn.icon.on { opacity: 1; background: rgba(15, 23, 42, .85); }
+  .btn.icon.on { background: var(--blue); }
   #topbar .side { flex: 1; display: flex; gap: 6px; align-items: center; }
   #topbar .right { justify-content: flex-end; }
   #topbar .center { display: flex; align-items: center; gap: 10px; }
@@ -69,6 +74,11 @@
   #settings label { display: block; color: var(--muted); font-size: 12px; margin: 12px 0 4px; }
   #settings input[type=text], #settings input[type=number] { width: 100%; background: var(--bg); color: #fff;
     border: 1px solid var(--border); padding: 6px 8px; border-radius: 3px; font: inherit; }
+  #settings select { width: 100%; background: var(--bg); color: #fff; border: 1px solid var(--border);
+    padding: 7px 8px; border-radius: 3px; font: inherit; }
+  #presetApply, #presetExport, #presetReload { font-size: 13px; white-space: nowrap; }
+  #settings .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #settings .two select { font-size: 13px; padding: 7px 4px; min-width: 0; }
   #settings .row { display: flex; gap: 4px; align-items: center; }
   #settings .row .btn { flex: 1; padding: 6px 4px; }
   #settings .time { display: flex; gap: 8px; align-items: center; }
@@ -87,20 +97,26 @@
   #join input { width: 100%; background: var(--bg); color: #fff; border: 1px solid var(--border);
     padding: 10px 12px; border-radius: 4px; font: inherit; font-size: 18px; letter-spacing: 1px; }
   #join .btn { width: 100%; margin-top: 12px; padding: 10px; }
+  .joinBtns { display: flex; gap: 10px; }
+  .joinBtns .btn { flex: 1; }
   #joinErr { color: #fca5a5; font-size: 13px; min-height: 18px; margin-top: 8px; }
+  /* Controls are hidden on the display: use the phone controller, the space bar, or click a clock.
+     To bring the buttons back, delete the rule below. */
+  #topbar .center, .timer .bar { display: none !important; }
 </style>
 </head>
 <body>
   <div id="topbar">
-    <div class="side"></div>
     <div class="center">
       <div id="blocks"></div>
       <button id="master" class="btn on">▶ START SELECTED</button>
     </div>
-    <div class="side right">
-      <button id="fsBtn" class="btn">Fullscreen</button>
-      <button id="settingsBtn" class="btn dark">⚙ Settings</button>
-    </div>
+    <button id="fsBtn" class="btn icon" title="Fullscreen (F11)" aria-label="Fullscreen">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
+    </button>
+    <button id="settingsBtn" class="btn icon" title="Settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
   </div>
 
   <div id="main">
@@ -116,6 +132,19 @@
         </div>
       </div>
       <h2>Settings</h2>
+      <label for="presetSel">Presets</label>
+      <select id="presetSel"></select>
+      <div class="row" style="margin-top:6px">
+        <button class="btn on" id="presetApply">Apply</button>
+        <button class="btn" id="presetExport">Export…</button>
+        <button class="btn" id="presetReload" title="Re-read the Preset folder" style="flex:0 0 40px">↻</button>
+      </div>
+      <hr>
+      <div class="two">
+        <div><label for="titleFontSel">Title Font</label><select id="titleFontSel"></select></div>
+        <div><label for="numFontSel">Number Font</label><select id="numFontSel"></select></div>
+      </div>
+      <hr>
       <label>Display Timers Count</label>
       <div class="row" id="countBtns"></div>
       <hr>
@@ -140,17 +169,20 @@
 
   <div id="join">
     <form id="joinForm">
-      <h1>Join a session</h1>
-      <p>Enter the same session code on both PCs. Anything you change on one shows up on the other.</p>
+      <h1>Timer session</h1>
+      <p>Start a new session, or enter a code to join an existing one. Sessions close after 12 hours without activity.</p>
       <input id="codeIn" maxlength="32" autocomplete="off" spellcheck="false" placeholder="e.g. PTCG-7392" aria-label="Session code">
       <div id="joinErr"></div>
-      <button class="btn on" type="submit">Join session</button>
+      <div class="joinBtns">
+        <button class="btn on" type="button" id="newBtn">New session</button>
+        <button class="btn" type="submit">Join session</button>
+      </div>
     </form>
   </div>
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
-import { getDatabase, ref, onValue, update, set } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js";
+import { getDatabase, ref, onValue, update, set, remove, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyDTN_S0fpONm1Vxoqrz2dEywQnWlxSTdV0",
@@ -163,9 +195,156 @@ const firebaseConfig = {
 };
 const db = getDatabase(initializeApp(firebaseConfig));
 
+
+// ---- custom fonts: auto-discovered from the repo's fonts/ folder via the GitHub API ----
+const FONT_NAMES = [];            // names shown in the dropdowns
+const FONT_FILES = new Map();     // name -> file name inside fonts/
+const FONT_LOADING = new Set();
+const FONT_EXT = /\.(ttf|otf|woff2?)$/i;
+const FONT_CACHE_KEY = "tournament_timer_font_list";
+const FONT_CACHE_MS = 5 * 60 * 1000; // GitHub's API allows ~60 requests/hour per IP, so cache briefly
+
+function detectRepo() {
+  const m = /^([^.]+)\.github\.io$/i.exec(location.hostname);
+  if (!m) return null;
+  const seg = location.pathname.split("/").filter(Boolean)[0];
+  return { owner: m[1], repo: seg && !seg.includes(".") ? seg : `${m[1]}.github.io` };
+}
+
+async function listFontFiles() {
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem(FONT_CACHE_KEY)); } catch (e) {}
+  if (cached && Array.isArray(cached.files) && Date.now() - cached.t < FONT_CACHE_MS) return cached.files;
+
+  const r = detectRepo();
+  if (r) {
+    try {
+      const res = await fetch(`https://api.github.com/repos/${r.owner}/${r.repo}/contents/fonts`,
+        { headers: { Accept: "application/vnd.github+json" } });
+      if (res.ok) {
+        const files = (await res.json()).filter((x) => x.type === "file" && FONT_EXT.test(x.name)).map((x) => x.name);
+        try { localStorage.setItem(FONT_CACHE_KEY, JSON.stringify({ t: Date.now(), files })); } catch (e) {}
+        return files;
+      }
+    } catch (e) { /* offline, rate-limited, or not hosted on github.io */ }
+  }
+  if (cached && Array.isArray(cached.files)) return cached.files;       // stale list beats nothing
+
+  try {                                                                   // optional manual list
+    const res = await fetch("fonts/fonts.json", { cache: "no-cache" });
+    if (res.ok) {
+      const list = await res.json();
+      const files = (Array.isArray(list) ? list : []).map((x) => (typeof x === "string" ? x : x && x.file)).filter((f) => f && FONT_EXT.test(f));
+      if (files.length) return files;
+    }
+  } catch (e) {}
+  return ["digital-7.ttf"];
+}
+
+async function loadFonts() {
+  const files = await listFontFiles();
+  FONT_FILES.clear();
+  files.forEach((f) => { const n = f.replace(FONT_EXT, ""); if (!FONT_FILES.has(n)) FONT_FILES.set(n, f); });
+  FONT_NAMES.length = 0;
+  FONT_NAMES.push(...[...FONT_FILES.keys()].sort((a, b) => a.localeCompare(b)));
+}
+
+// fonts are only downloaded when a timer actually uses them (CJK fonts can be many MB)
+function loadFont(name) {
+  if (FONT_LOADING.has(name)) return;
+  FONT_LOADING.add(name);
+  const face = new FontFace(name, `url("fonts/${encodeURI(FONT_FILES.get(name))}")`);
+  face.load().then(() => document.fonts.add(face)).catch((e) => console.warn("Font failed to load:", name, e));
+}
+// returns a font-family string, or "" (use the default) if the name isn't a known font
+const normFont = (x) => String(x || "").toLowerCase().replace(/[\s_-]+/g, "");
+function resolveFont(name) {          // "NotoSansTC - Black" also matches NotoSansTC-Black.ttf
+  if (!name) return "";
+  if (FONT_FILES.has(name)) return name;
+  const n = normFont(name);
+  return FONT_NAMES.find((f) => normFont(f) === n) || "";
+}
+const fam = (name, fallback) => {
+  const key = resolveFont(name);
+  if (!key) return "";
+  loadFont(key);
+  return `"${key.replace(/"/g, "")}", ${fallback}`;
+};
+
+async function listPresetFiles(force) {
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem(PRESET_CACHE_KEY)); } catch (e) {}
+  if (!force && cached && Array.isArray(cached.files) && Date.now() - cached.t < FONT_CACHE_MS) return cached.files;
+  const r = detectRepo();
+  if (r) {
+    try {
+      const res = await fetch(`https://api.github.com/repos/${r.owner}/${r.repo}/contents/${PRESET_DIR}`,
+        { headers: { Accept: "application/vnd.github+json" } });
+      if (res.ok) {
+        const files = (await res.json()).filter((x) => x.type === "file" && /\.json$/i.test(x.name)).map((x) => x.name);
+        try { localStorage.setItem(PRESET_CACHE_KEY, JSON.stringify({ t: Date.now(), files })); } catch (e) {}
+        return files;
+      }
+    } catch (e) {}
+  }
+  return cached && Array.isArray(cached.files) ? cached.files : [];
+}
+
+async function loadPresetFiles(force) {
+  const files = await listPresetFiles(force);
+  const out = await Promise.all(files.map(async (f) => {
+    try {
+      const res = await fetch(`${PRESET_DIR}/${encodeURI(f)}`, { cache: "no-cache" });
+      if (!res.ok) return null;
+      const j = await res.json();
+      if (!j || !Array.isArray(j.timers) || !j.timers.length) return null;
+      return { name: String(j.name || f.replace(/\.json$/i, "")), data: { visible_count: j.visible_count, timers: j.timers } };
+    } catch (e) { return null; }
+  }));
+  const list = out.filter(Boolean).sort((a, b) => a.name.localeCompare(b.name));
+  return list.length ? list : FALLBACK_PRESETS;
+}
+
 const MAX_SECONDS = 99 * 60 + 59;
 const SESSION_KEY = "tournament_timer_session";
+
+// Presets live as one .json file each in the repo's "Preset" folder (found via the GitHub API).
+// This built-in copy is only a fallback for when that folder can't be read.
+const PRESET_DIR = "Preset";
+const PRESET_CACHE_KEY = "tournament_timer_preset_files";
+const FALLBACK_PRESETS = [
+  {
+    name: "[PTCG] UBL",
+    data: {
+      visible_count: 3,
+      timers: [
+        { title: "大師組", title_font_size: 60, title_font: "NotoSansTC - Black", number_font: "digital-7",
+          bg_color: "#0049B8", text_color: "#ffffff", stopwatch_color: "#ef4444", reset_seconds: 1500 },
+        { title: "少年組", title_font_size: 60, title_font: "NotoSansTC - Black", number_font: "digital-7",
+          bg_color: "#FD9608", text_color: "#ffffff", stopwatch_color: "#ef4444", reset_seconds: 1500 },
+        { title: "孩童組", title_font_size: 60, title_font: "NotoSansTC - Black", number_font: "digital-7",
+          bg_color: "#0E7A00", text_color: "#ffffff", stopwatch_color: "#ef4444", reset_seconds: 1500 },
+      ],
+    },
+  },
+];
+
 const CODE_RE = /^[A-Za-z0-9_-]{3,32}$/;
+const IDLE_MS = 12 * 60 * 60 * 1000;   // a session closes after 12 hours without activity
+
+// 16 random letters/digits from the browser's secure random generator
+function generateCode() {
+  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+  let out = "";
+  while (out.length < 16) {
+    const buf = new Uint8Array(32);
+    crypto.getRandomValues(buf);
+    for (const b of buf) if (b < 248 && out.length < 16) out += chars[b % 62];   // 248 = 62 * 4, avoids bias
+  }
+  return out;
+}
+// codes made by "New session" are never shown on screen
+const isPrivateCode = (c) => /^[A-Za-z0-9]{16}$/.test(c || "");
 const $ = (s) => document.querySelector(s);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -210,6 +389,8 @@ class Timer {
     this.title = `Timer ${index + 1}`;
     this.titleFontSize = 40;
     this.swColor = "#ef4444";
+    this.titleFont = "";
+    this.numberFont = "";
     this.running = false;
     this.startedAt = 0;
     this.baseSeconds = 600;
@@ -222,6 +403,7 @@ class Timer {
     return {
       title: this.title, reset_seconds: this.resetSeconds, title_font_size: this.titleFontSize,
       bg_color: this.bgColor, text_color: this.textColor, stopwatch_color: this.swColor,
+      title_font: this.titleFont, number_font: this.numberFont,
       running: false, base_seconds: this.resetSeconds, base_overtime: false,
     };
   }
@@ -234,6 +416,8 @@ class Timer {
     this.bgColor = d.bg_color ?? this.bgColor;
     this.textColor = d.text_color ?? this.textColor;
     this.swColor = d.stopwatch_color ?? this.swColor;
+    this.titleFont = d.title_font ?? "";
+    this.numberFont = d.number_font ?? "";
     this.running = !!d.running;
     this.startedAt = Number(d.started_at) || 0;
     this.baseSeconds = clamp(Number(d.base_seconds ?? this.resetSeconds) || 0, 0, MAX_SECONDS);
@@ -310,6 +494,10 @@ class Timer {
     this.titleEl.style.color = fg;
     this.titleEl.style.fontSize = this.titleFontSize + "px";
     this.colonEl.style.color = fg;
+    this.titleEl.style.fontFamily = fam(this.titleFont, "var(--title-fb)");
+    const nf = fam(this.numberFont, "var(--digital)");
+    this.digitEls.forEach((d) => { d.style.fontFamily = nf; });
+    this.colonEl.style.fontFamily = nf;
     const shown = Math.min(Math.abs(c.total), MAX_SECONDS);
     const str = String(Math.floor(shown / 60)).padStart(2, "0") + String(shown % 60).padStart(2, "0");
     this.cardEls.forEach((card) => { card.style.background = cardBg; });
@@ -361,6 +549,12 @@ const app = {
     $("#fsBtn").onclick = () => this.toggleFs();
     $("#settingsBtn").onclick = () => this.toggleSettings();
     $("#applyBtn").onclick = () => this.apply();
+    $("#presetApply").onclick = () => this.applyPreset();
+    $("#presetExport").onclick = () => this.exportPreset();
+    $("#presetReload").onclick = () => this.reloadPresets(true);
+    this.reloadPresets(false);
+    $("#titleFontSel").onchange = (e) => this.write({ [this.selected]: { title_font: e.target.value } });
+    $("#numFontSel").onchange = (e) => this.write({ [this.selected]: { number_font: e.target.value } });
     let bgTimer = null;
     $("#bgIn").oninput = (e) => {
       const v = e.target.value; clearTimeout(bgTimer);
@@ -383,7 +577,14 @@ const app = {
       if (!CODE_RE.test(v)) { $("#joinErr").textContent = "Use 3–32 letters, numbers, - or _."; return; }
       this.join(v);
     });
-    $("#leaveBtn").onclick = () => this.leave();
+    $("#newBtn").onclick = () => this.join(generateCode());
+    $("#leaveBtn").onclick = () => {
+      if (isPrivateCode(this.code) && !confirm("Leave this session? Its code isn't shown anywhere, so you can only get back in with a controller link you've already copied.")) return;
+      this.leave();
+    };
+    setInterval(() => {
+      if (this.code && this.lastActive && this.serverNow() - this.lastActive > IDLE_MS) this.closeSession();
+    }, 60000);
     $("#copyBtn").onclick = async () => {
       const url = new URL("controller.html", location.href);
       url.search = "?s=" + encodeURIComponent(this.code);
@@ -405,6 +606,7 @@ const app = {
 
     setInterval(() => this.timers.forEach((t) => t.tickRender()), 100);
 
+    loadFonts().then(() => this.onFontsLoaded());
     this.renderLayout(1);
     const fromUrl = new URLSearchParams(location.search).get("s");
     const saved = localStorage.getItem(SESSION_KEY);
@@ -412,10 +614,74 @@ const app = {
     if (start) this.join(start); else this.showJoin();
   },
 
+  // ---- presets: one .json file per preset in the repo's Preset folder ----
+  presets: [],
+  async reloadPresets(force) {
+    const sel = $("#presetSel");
+    sel.innerHTML = '<option value="">Loading…</option>';
+    this.presets = await loadPresetFiles(force);
+    this.fillPresets();
+  },
+  fillPresets() {
+    const sel = $("#presetSel");
+    sel.innerHTML = "";
+    this.presets.forEach((p, i) => {
+      const o = document.createElement("option"); o.value = String(i); o.textContent = p.name; sel.appendChild(o);
+    });
+    if (!this.presets.length) sel.innerHTML = '<option value="">(no presets found)</option>';
+  },
+  selectedPreset() { return this.presets[Number($("#presetSel").value)]; },
+  exportPreset() {
+    const cur = this.selectedPreset();
+    const name = (prompt("Preset name (the file will be named after it):", cur ? cur.name : "") || "").trim();
+    if (!name) return;
+    const out = {
+      name,
+      visible_count: this.vCount,
+      timers: this.timers.map((t) => ({
+        title: t.title, title_font_size: t.titleFontSize, title_font: t.titleFont, number_font: t.numberFont,
+        bg_color: t.bgColor, text_color: t.textColor, stopwatch_color: t.swColor, reset_seconds: t.resetSeconds,
+      })),
+    };
+    const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name.replace(/[\\/:*?"<>|]/g, "_") + ".json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
+  applyPreset() {
+    const p = this.selectedPreset();
+    if (!p || !this.code) return;
+    if (this.timers.some((t) => t.running) && !confirm(`Apply "${p.name}"? Running timers will be reset.`)) return;
+    const patches = {};
+    p.data.timers.forEach((d, i) => {
+      const secs = clamp(Number(d.reset_seconds) || 0, 0, MAX_SECONDS);
+      patches[i] = {
+        ...d, reset_seconds: secs,
+        title_font: resolveFont(d.title_font) || d.title_font || "",
+        number_font: resolveFont(d.number_font) || d.number_font || "",
+        running: false, started_at: null, base_seconds: secs, base_overtime: false,
+      };
+    });
+    this.write(patches, { visible_count: clamp(Number(p.data.visible_count) || 1, 1, 3) });
+  },
+  onFontsLoaded() {
+    const fill = (sel) => {
+      sel.innerHTML = "";
+      [["", "Default"], ...FONT_NAMES.map((n) => [n, n])].forEach(([v, label]) => {
+        const o = document.createElement("option"); o.value = v; o.textContent = label; sel.appendChild(o);
+      });
+    };
+    fill($("#titleFontSel")); fill($("#numFontSel"));
+    this.timers.forEach((t) => { t.updateSize(); t.refresh(); });
+    if (this.settingsOpen) this.switchEdit(this.selected);
+  },
+
   showJoin() {
     $("#join").classList.add("open");
     $("#chip").hidden = true;
-    $("#codeIn").value = this.code || "";
+    $("#codeIn").value = this.code && !isPrivateCode(this.code) ? this.code : "";
     setTimeout(() => $("#codeIn").focus(), 0);
   },
 
@@ -423,10 +689,11 @@ const app = {
     this.leave(true);
     this.code = code;
     this.seeded = false;
+    this.lastActive = 0;
     try { localStorage.setItem(SESSION_KEY, code); } catch (e) {}
     $("#join").classList.remove("open");
     $("#joinErr").textContent = "";
-    $("#codeText").textContent = code;
+    $("#codeText").textContent = isPrivateCode(code) ? "Session" : code;
     $("#chip").hidden = false;
 
     const root = ref(db, "sessions/" + code);
@@ -439,16 +706,32 @@ const app = {
           this.seeded = true;
           const timers = {};
           this.timers.forEach((t, i) => (timers[i] = t.defaults()));
-          set(root, { visible_count: 1, timers });
+          set(root, { visible_count: 1, timers, last_active: serverTimestamp() });
         }
         return;
       }
       this.seeded = true;
+      this.lastActive = Number(data.last_active) || 0;
+      if (this.lastActive && this.serverNow() - this.lastActive > IDLE_MS) { this.closeSession(); return; }
       this.applyData(data);
     }, (err) => {
+      if (/permission_denied/i.test(String(err.code || err.message))) { this.closeSession(); return; }
       this.showJoin();
       $("#joinErr").textContent = "Could not open the session: " + err.message;
     }));
+  },
+
+  // the session was idle for 12 hours: delete it and go back to the start screen
+  closeSession() {
+    const c = this.code;
+    if (!c) return;
+    this.leave(true);
+    remove(ref(db, "sessions/" + c)).catch(() => {});
+    this.code = null; this.lastActive = 0;
+    try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+    this.timers.forEach((t) => { t.running = false; });
+    this.showJoin();
+    $("#joinErr").textContent = "That session was closed after 12 hours without activity. Start a new session.";
   },
 
   leave(silent) {
@@ -478,7 +761,12 @@ const app = {
       for (const [k, v] of Object.entries(patch)) u[`timers/${i}/${k}`] = v;
     }
     Object.assign(u, extra || {});
-    if (Object.keys(u).length) update(ref(db, "sessions/" + this.code), u);
+    if (!Object.keys(u).length) return;
+    u.last_active = serverTimestamp();      // any change counts as activity
+    update(ref(db, "sessions/" + this.code), u).catch((err) => {
+      if (/permission_denied/i.test(String(err.code || err.message))) this.closeSession();
+      else console.warn("Write failed:", err);
+    });
   },
 
   renderLayout(count) {
@@ -529,7 +817,8 @@ const app = {
   toggleSettings() {
     this.settingsOpen = !this.settingsOpen;
     $("#settings").classList.toggle("open", this.settingsOpen);
-    $("#settingsBtn").className = "btn " + (this.settingsOpen ? "on" : "dark");
+    $("#settingsBtn").className = "btn icon" + (this.settingsOpen ? " on" : "");
+    document.body.classList.toggle("settings-open", this.settingsOpen);
     if (this.settingsOpen) this.switchEdit(this.selected);
   },
 
@@ -539,6 +828,8 @@ const app = {
     const t = this.timers[idx];
     $("#titleIn").value = t.title;
     $("#fsIn").value = t.titleFontSize;
+    $("#titleFontSel").value = t.titleFont;
+    $("#numFontSel").value = t.numberFont;
     $("#minIn").value = Math.floor(t.resetSeconds / 60);
     $("#secIn").value = t.resetSeconds % 60;
     $("#bgIn").value = /^#[0-9a-f]{6}$/i.test(t.bgColor) ? t.bgColor : "#0f172a";
