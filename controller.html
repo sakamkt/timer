@@ -105,7 +105,7 @@
 
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-app.js";
-import { getDatabase, ref, onValue, update } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js";
+import { getDatabase, ref, onValue, update, remove, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.0.2/firebase-database.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyDTN_S0fpONm1Vxoqrz2dEywQnWlxSTdV0",
@@ -121,6 +121,8 @@ const db = getDatabase(initializeApp(firebaseConfig));
 const MAX = 99 * 60 + 59;
 const SESSION_KEY = "tournament_timer_session";
 const CODE_RE = /^[A-Za-z0-9_-]{3,32}$/;
+const IDLE_MS = 12 * 60 * 60 * 1000;   // a session closes after 12 hours without activity
+const isPrivateCode = (c) => /^[A-Za-z0-9]{16}$/.test(c || "");   // codes from "New session" are never shown
 const $ = (s) => document.querySelector(s);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const buzz = () => { try { navigator.vibrate && navigator.vibrate(15); } catch (e) {} };
@@ -145,7 +147,24 @@ function write(patches, extra) {
     for (const [k, v] of Object.entries(p)) u[`timers/${i}/${k}`] = v;
   }
   Object.assign(u, extra || {});
-  if (Object.keys(u).length) update(ref(db, "sessions/" + S.code), u);
+  if (!Object.keys(u).length) return;
+  u.last_active = serverTimestamp();      // any change counts as activity
+  update(ref(db, "sessions/" + S.code), u).catch((err) => {
+    if (/permission_denied/i.test(String(err.code || err.message))) closeExpired();
+    else console.warn("Write failed:", err);
+  });
+}
+
+// the session was idle for 12 hours: delete it and go back to the code screen
+function closeExpired() {
+  const c = S.code;
+  if (!c) return;
+  leave(true);
+  remove(ref(db, "sessions/" + c)).catch(() => {});
+  S.code = null; S.data = null; S.count = 0;
+  try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
+  showJoin();
+  $("#err").textContent = "That session was closed after 12 hours without activity. Start a new session on the timer display.";
 }
 
 const timerAt = (i) => (S.data && S.data.timers && S.data.timers[i]) || {};
@@ -165,6 +184,82 @@ function adjustPatch(t, delta) {
   const total = clamp(c.total + delta, 0, MAX);
   return { running: !!t.running, started_at: t.running ? serverNow() : null, base_seconds: total, base_overtime: false };
 }
+
+
+// ---- custom fonts: auto-discovered from the repo's fonts/ folder via the GitHub API ----
+const FONT_NAMES = [];            // names shown in the dropdowns
+const FONT_FILES = new Map();     // name -> file name inside fonts/
+const FONT_LOADING = new Set();
+const FONT_EXT = /\.(ttf|otf|woff2?)$/i;
+const FONT_CACHE_KEY = "tournament_timer_font_list";
+const FONT_CACHE_MS = 5 * 60 * 1000; // GitHub's API allows ~60 requests/hour per IP, so cache briefly
+
+function detectRepo() {
+  const m = /^([^.]+)\.github\.io$/i.exec(location.hostname);
+  if (!m) return null;
+  const seg = location.pathname.split("/").filter(Boolean)[0];
+  return { owner: m[1], repo: seg && !seg.includes(".") ? seg : `${m[1]}.github.io` };
+}
+
+async function listFontFiles() {
+  let cached = null;
+  try { cached = JSON.parse(localStorage.getItem(FONT_CACHE_KEY)); } catch (e) {}
+  if (cached && Array.isArray(cached.files) && Date.now() - cached.t < FONT_CACHE_MS) return cached.files;
+
+  const r = detectRepo();
+  if (r) {
+    try {
+      const res = await fetch(`https://api.github.com/repos/${r.owner}/${r.repo}/contents/fonts`,
+        { headers: { Accept: "application/vnd.github+json" } });
+      if (res.ok) {
+        const files = (await res.json()).filter((x) => x.type === "file" && FONT_EXT.test(x.name)).map((x) => x.name);
+        try { localStorage.setItem(FONT_CACHE_KEY, JSON.stringify({ t: Date.now(), files })); } catch (e) {}
+        return files;
+      }
+    } catch (e) { /* offline, rate-limited, or not hosted on github.io */ }
+  }
+  if (cached && Array.isArray(cached.files)) return cached.files;       // stale list beats nothing
+
+  try {                                                                   // optional manual list
+    const res = await fetch("fonts/fonts.json", { cache: "no-cache" });
+    if (res.ok) {
+      const list = await res.json();
+      const files = (Array.isArray(list) ? list : []).map((x) => (typeof x === "string" ? x : x && x.file)).filter((f) => f && FONT_EXT.test(f));
+      if (files.length) return files;
+    }
+  } catch (e) {}
+  return ["digital-7.ttf"];
+}
+
+async function loadFonts() {
+  const files = await listFontFiles();
+  FONT_FILES.clear();
+  files.forEach((f) => { const n = f.replace(FONT_EXT, ""); if (!FONT_FILES.has(n)) FONT_FILES.set(n, f); });
+  FONT_NAMES.length = 0;
+  FONT_NAMES.push(...[...FONT_FILES.keys()].sort((a, b) => a.localeCompare(b)));
+}
+
+// fonts are only downloaded when a timer actually uses them (CJK fonts can be many MB)
+function loadFont(name) {
+  if (FONT_LOADING.has(name)) return;
+  FONT_LOADING.add(name);
+  const face = new FontFace(name, `url("fonts/${encodeURI(FONT_FILES.get(name))}")`);
+  face.load().then(() => document.fonts.add(face)).catch((e) => console.warn("Font failed to load:", name, e));
+}
+// returns a font-family string, or "" (use the default) if the name isn't a known font
+const normFont = (x) => String(x || "").toLowerCase().replace(/[\s_-]+/g, "");
+function resolveFont(name) {          // "NotoSansTC - Black" also matches NotoSansTC-Black.ttf
+  if (!name) return "";
+  if (FONT_FILES.has(name)) return name;
+  const n = normFont(name);
+  return FONT_NAMES.find((f) => normFont(f) === n) || "";
+}
+const fam = (name, fallback) => {
+  const key = resolveFont(name);
+  if (!key) return "";
+  loadFont(key);
+  return `"${key.replace(/"/g, "")}", ${fallback}`;
+};
 
 const fmt = (n) => String(Math.floor(n / 60)).padStart(2, "0") + ":" + String(n % 60).padStart(2, "0");
 
@@ -273,6 +368,8 @@ function paint(c, force) {
   c.el.style.background = bg;
   c.el.style.color = t.text_color || "#ffffff";
   c.el.classList.toggle("running", !!t.running);
+  c.title.style.fontFamily = fam(t.title_font, "inherit");
+  c.time.style.fontFamily = fam(t.number_font, "var(--digital)");
   c.title.textContent = t.title ?? `Timer ${c.i + 1}`;
   c.state.textContent = v.over ? "Overtime" : t.running ? "Running" : "Paused";
   c.time.textContent = fmt(Math.min(v.total, MAX));
@@ -287,7 +384,7 @@ function join(code) {
   try { localStorage.setItem(SESSION_KEY, code); } catch (e) {}
   $("#join").classList.remove("open");
   $("#app").hidden = false;
-  $("#code").textContent = code;
+  $("#code").textContent = isPrivateCode(code) ? "Session" : code;
   const root = ref(db, "sessions/" + code);
   S.unsubs.push(onValue(ref(db, ".info/serverTimeOffset"), (s) => { S.offset = s.val() || 0; }));
   S.unsubs.push(onValue(ref(db, ".info/connected"), (s) => $("#dot").classList.toggle("ok", !!s.val())));
@@ -300,12 +397,20 @@ function join(code) {
       S.code = null; S.data = null; S.count = 0;
       try { localStorage.removeItem(SESSION_KEY); } catch (e) {}
       showJoin();
-      $("#codeIn").value = c;
-      $("#err").textContent = `Session "${c}" doesn't exist yet. Start it on the timer display first.`;
+      if (isPrivateCode(c)) {
+        $("#codeIn").value = "";
+        $("#err").textContent = "That session doesn't exist or has closed. Get a new controller link from the timer display.";
+      } else {
+        $("#codeIn").value = c;
+        $("#err").textContent = `Session "${c}" doesn't exist yet. Start it on the timer display first.`;
+      }
       return;
     }
+    const la = Number(data.last_active) || 0;
+    if (la && serverNow() - la > IDLE_MS) { closeExpired(); return; }
     S.data = data; renderAll();
   }, (err) => {
+    if (/permission_denied/i.test(String(err.code || err.message))) { closeExpired(); return; }
     showJoin(); $("#err").textContent = "Could not open the session: " + err.message;
   }));
   requestWake();
@@ -319,7 +424,7 @@ function leave(silent) {
 function showJoin() {
   $("#join").classList.add("open");
   $("#app").hidden = true;
-  $("#codeIn").value = S.code || "";
+  $("#codeIn").value = S.code && !isPrivateCode(S.code) ? S.code : "";
 }
 
 // keep the phone screen awake while controlling
@@ -336,7 +441,14 @@ $("#joinForm").addEventListener("submit", (e) => {
   $("#err").textContent = "";
   join(v);
 });
-$("#leave").onclick = () => leave();
+$("#leave").onclick = () => {
+  if (isPrivateCode(S.code) && !confirm("Leave this session? Its code isn't shown anywhere, so you can only get back in with the controller link.")) return;
+  leave();
+};
+setInterval(() => {
+  const la = S.data && Number(S.data.last_active);
+  if (S.code && la && serverNow() - la > IDLE_MS) closeExpired();
+}, 60000);
 $("#master").onclick = () => {
   const cards = selectedCards();
   if (!cards.length) return;
@@ -358,6 +470,8 @@ $("#resetSel").onclick = () => {
 };
 
 setInterval(() => S.cards.slice(0, S.count).forEach((c) => paint(c, false)), 100);
+
+loadFonts().then(() => { if (S.data) renderAll(); });
 
 const fromUrl = new URLSearchParams(location.search).get("s");
 const saved = (() => { try { return localStorage.getItem(SESSION_KEY); } catch (e) { return null; } })();
