@@ -1,0 +1,36 @@
+{
+  "name": "[LOR] BO3",
+  "visible_count": 1,
+  "timers": [
+    {
+      "title": "Timer 1",
+      "title_font_size": 40,
+      "title_font": "NotoSansTC-Black",
+      "number_font": "digital-7",
+      "bg_color": "#373b70",
+      "text_color": "#ffffff",
+      "stopwatch_color": "#ef4444",
+      "reset_seconds": 3600
+    },
+    {
+      "title": "少年組",
+      "title_font_size": 60,
+      "title_font": "NotoSansTC-Black",
+      "number_font": "digital-7",
+      "bg_color": "#fd9608",
+      "text_color": "#ffffff",
+      "stopwatch_color": "#ef4444",
+      "reset_seconds": 1500
+    },
+    {
+      "title": "孩童組",
+      "title_font_size": 60,
+      "title_font": "NotoSansTC-Black",
+      "number_font": "digital-7",
+      "bg_color": "#0e7a00",
+      "text_color": "#ffffff",
+      "stopwatch_color": "#ef4444",
+      "reset_seconds": 1500
+    }
+  ]
+}

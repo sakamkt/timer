@@ -1,0 +1,36 @@
+{
+  "name": "[LOR] BO1",
+  "visible_count": 1,
+  "timers": [
+    {
+      "title": "Timer 1",
+      "title_font_size": 40,
+      "title_font": "NotoSansTC-Black",
+      "number_font": "",
+      "bg_color": "#373b70",
+      "text_color": "#ffffff",
+      "stopwatch_color": "#ef4444",
+      "reset_seconds": 1500
+    },
+    {
+      "title": "Timer 2",
+      "title_font_size": 40,
+      "title_font": "",
+      "number_font": "",
+      "bg_color": "#0f172a",
+      "text_color": "#ffffff",
+      "stopwatch_color": "#ef4444",
+      "reset_seconds": 600
+    },
+    {
+      "title": "Timer 3",
+      "title_font_size": 40,
+      "title_font": "",
+      "number_font": "",
+      "bg_color": "#0f172a",
+      "text_color": "#ffffff",
+      "stopwatch_color": "#ef4444",
+      "reset_seconds": 600
+    }
+  ]
+}
